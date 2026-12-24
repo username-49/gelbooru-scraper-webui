@@ -21,7 +21,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime
 
 BASE = "https://gelbooru.com/"
@@ -474,13 +474,18 @@ def tag_counts(tags: str) -> dict[str, int]:
         tag_categories(tags)
     else:
         futures = {
-            tag: _ac_pool.submit(_autocomplete_query, _escape_ac_term(tag))
+            _ac_pool.submit(_autocomplete_query, _escape_ac_term(tag)): tag
             for tag in missing
         }
+        # Wait for the whole batch within one budget: tag-heavy posts can have
+        # up to 120 missing tags while the autocomplete pool runs 4 at a time.
+        # Counts that miss the budget are left for a later call and cached then.
+        done, _ = wait(futures, timeout=_AC_COUNT_BUDGET)
         fetched: dict[str, int] = {}
-        for tag, future in futures.items():
+        for future in done:
+            tag = futures[future]
             try:
-                items = future.result(timeout=15)
+                items = future.result()
             except Exception:
                 continue
             target = tag.lower()
@@ -489,6 +494,11 @@ def tag_counts(tags: str) -> dict[str, int]:
                 if value == target:
                     fetched[tag] = max(0, _int(item.get("count")))
                     break
+        # Cancel queued lookups that did not start in time so they do not keep
+        # occupying the shared autocomplete pool after this request returns.
+        for future in futures:
+            if not future.done():
+                future.cancel()
         if fetched:
             with _tag_type_lock:
                 _tag_count_cache.update(fetched)
@@ -952,6 +962,7 @@ _ac_cache_lock = threading.Lock()
 _ac_cache: dict[str, tuple[float, list[dict]]] = {}
 _AC_CACHE_TTL = 300.0
 _AC_CACHE_MAX = 200
+_AC_COUNT_BUDGET = 6.0  # max seconds one post waits for HTML-mode tag counts
 
 
 def autocomplete(term: str) -> list[dict]:

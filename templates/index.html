@@ -5,15 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <title>Gelbooru Scraper</title>
-  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icon.svg') }}?v=1.9">
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=1.9">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icon.svg') }}?v=2.0">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=2.0">
 </head>
 <body>
   <!-- ============================== Top bar ============================== -->
   <header class="topbar">
     <div class="topbar-inner">
       <a class="brand" href="/" aria-label="Gelbooru Scraper home">
-        <img class="brand-mark" src="{{ url_for('static', filename='icon.svg') }}?v=1.9" width="32" height="32" alt="">
+        <img class="brand-mark" src="{{ url_for('static', filename='icon.svg') }}?v=2.0" width="32" height="32" alt="">
         <span class="brand-name">Gelbooru <span>Scraper</span></span>
       </a>
       <span class="mode-badge" id="mode-badge" title="Data source">
@@ -334,6 +334,6 @@
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
   <script id="app-config" type="application/json">{{ config | tojson }}</script>
-  <script src="{{ url_for('static', filename='app.js') }}?v=1.8"></script>
+  <script src="{{ url_for('static', filename='app.js') }}?v=2.0"></script>
 </body>
 </html>

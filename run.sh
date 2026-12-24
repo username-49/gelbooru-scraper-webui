@@ -1,5 +1,5 @@
 #!/bin/sh
-# Gelbooru Studio launcher.
+# Gelbooru Scraper launcher.
 # Interpreter lookup order: $PYTHON, ./.venv/bin/python, python3, python.
 # Arguments (e.g. --private / --public / --port N) are passed to app.py.
 DIR="$(cd "$(dirname "$0")" && pwd)"

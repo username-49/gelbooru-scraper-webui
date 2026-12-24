@@ -1,4 +1,4 @@
-/* Gelbooru Studio — front-end logic (vanilla JS, no dependencies) */
+/* Gelbooru Scraper — front-end logic (vanilla JS, no dependencies) */
 (() => {
   "use strict";
 
@@ -106,20 +106,24 @@
     return v.toLocaleString("en-US");
   }
 
-  // Compact post counts: 100, 1.2k, 100k, 1M.
+  // Compact post counts: 100, 1.2k, 100k, 1M, 1T.
   function fmtCount(n) {
     n = Math.max(0, Number(n) || 0);
     if (n < 1000) return String(Math.round(n));
-    const steps = [[1e9, "B"], [1e6, "M"], [1e3, "k"]];
-    for (let i = 0; i < steps.length; i++) {
-      const [div, suffix] = steps[i];
-      if (n < div) continue;
-      const v = n / div;
-      const rounded = v >= 100 ? Math.round(v) : Math.round(v * 10) / 10;
-      if (rounded >= 1000 && i > 0) return `1${steps[i - 1][1]}`;
-      return `${rounded}${suffix}`;
+    const units = ["k", "M", "B", "T"];
+    let i = -1;
+    let v = n;
+    while (v >= 1000 && i < units.length - 1) {
+      v /= 1000;
+      i++;
     }
-    return String(Math.round(n));
+    const round = (x) => (x >= 100 ? Math.round(x) : Math.round(x * 10) / 10);
+    let rounded = round(v);
+    if (rounded >= 1000 && i < units.length - 1) {
+      i++;
+      rounded = round(v / 1000);
+    }
+    return `${rounded}${units[i]}`;
   }
 
   function fmtDate(value) {
@@ -851,34 +855,73 @@
 
     if (state.drawerOpen) {
       el.dlActiveCount.textContent = activeJobs
-        ? `${plural(activeJobs, "active batch").replace("batchs", "batches")} · ${activeItems} in queue`.replace("1 active batch", "1 active batch")
+        ? `${activeJobs} active ${activeJobs === 1 ? "batch" : "batches"} · ${activeItems} item${activeItems === 1 ? "" : "s"} left`
         : "Idle";
       renderDrawerBody();
     }
   }
 
-  function renderDrawerBody() {
-    const scrollTop = el.drawerBody.scrollTop;
-    if (!state.jobs.length) {
-      const empty = document.createElement("div");
-      empty.className = "drawer-empty";
-      empty.innerHTML = "<strong>No downloads yet</strong>Select posts and press Download. Batches run in the background with live progress and can be cancelled at any time.";
-      el.drawerBody.replaceChildren(empty);
-      return;
-    }
-    el.drawerBody.replaceChildren(...state.jobs.map(buildJobCard));
-    el.drawerBody.scrollTop = scrollTop;
+  function setClass(node, value) {
+    if (node.className !== value) node.className = value;
   }
 
-  function buildJobCard(job) {
-    const c = job.counts;
-    const [statusCls, statusText] = jobStatusInfo(job);
-    const active = job.status === "running" || job.status === "queued";
-    const collapsedKey = `c:${job.id}`;
-    const expanded = state.expandedJobs.has(job.id) || (job.total <= 8 && !state.expandedJobs.has(collapsedKey));
+  function setText(node, value) {
+    const next = String(value ?? "");
+    if (node.textContent !== next) node.textContent = next;
+  }
 
+  function isJobExpanded(job) {
+    const collapsedKey = `c:${job.id}`;
+    return state.expandedJobs.has(job.id) || (job.total <= 8 && !state.expandedJobs.has(collapsedKey));
+  }
+
+  // Persistent job/item nodes keep the drawer from flickering and resetting
+  // scroll or focus on every poll. Existing cards are patched in place.
+  const jobViews = new Map();
+
+  function renderDrawerBody() {
+    if (!state.jobs.length) {
+      if (jobViews.size) {
+        for (const view of jobViews.values()) view.el.remove();
+        jobViews.clear();
+      }
+      if (!el.drawerBody.querySelector(".drawer-empty")) {
+        const empty = document.createElement("div");
+        empty.className = "drawer-empty";
+        empty.innerHTML = "<strong>No downloads yet</strong>Select posts and press Download. Batches run in the background with live progress and can be cancelled at any time.";
+        el.drawerBody.replaceChildren(empty);
+      }
+      return;
+    }
+
+    const empty = el.drawerBody.querySelector(".drawer-empty");
+    if (empty) empty.remove();
+
+    const liveIds = new Set(state.jobs.map((job) => job.id));
+    for (const [id, view] of jobViews) {
+      if (!liveIds.has(id)) {
+        view.el.remove();
+        jobViews.delete(id);
+      }
+    }
+
+    let prev = null;
+    for (const job of state.jobs) {
+      let view = jobViews.get(job.id);
+      if (!view) {
+        view = createJobView(job);
+        jobViews.set(job.id, view);
+      }
+      updateJobView(view, job);
+      const expected = prev ? prev.nextSibling : el.drawerBody.firstChild;
+      if (expected !== view.el) el.drawerBody.insertBefore(view.el, expected);
+      prev = view.el;
+    }
+  }
+
+  function createJobView(job) {
     const card = document.createElement("section");
-    card.className = `job ${job.status}${statusCls.includes("has-errors") ? " has-errors" : ""}`;
+    card.className = "job";
 
     // head
     const head = document.createElement("div");
@@ -901,26 +944,20 @@
     const right = document.createElement("div");
     right.className = "job-head-right";
     const pill = document.createElement("span");
-    pill.className = `job-status ${statusCls}`;
-    pill.textContent = statusText;
-    right.appendChild(pill);
-    if (active) {
-      const cancel = document.createElement("button");
-      cancel.type = "button";
-      cancel.className = "job-cancel";
-      cancel.textContent = "Cancel";
-      cancel.addEventListener("click", () => cancelJob(job.id));
-      right.appendChild(cancel);
-    } else {
-      const x = document.createElement("button");
-      x.type = "button";
-      x.className = "job-x";
-      x.textContent = "×";
-      x.title = "Remove from history";
-      x.setAttribute("aria-label", "Remove from history");
-      x.addEventListener("click", () => removeJob(job.id));
-      right.appendChild(x);
-    }
+    pill.className = "job-status";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "job-cancel";
+    cancel.textContent = "Cancel";
+    cancel.addEventListener("click", () => cancelJob(job.id));
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "job-x";
+    remove.textContent = "×";
+    remove.title = "Remove from history";
+    remove.setAttribute("aria-label", "Remove from history");
+    remove.addEventListener("click", () => removeJob(job.id));
+    right.append(pill, cancel, remove);
     head.append(left, right);
 
     // progress bar
@@ -928,80 +965,147 @@
     bar.className = "job-bar";
     const fill = document.createElement("div");
     fill.className = "job-fill";
-    const indeterminate = active && job.bytes_total === 0 && job.bytes_downloaded === 0 && c.downloading > 0;
-    if (indeterminate) fill.classList.add("indeterminate");
-    else fill.style.width = `${jobPercent(job).toFixed(1)}%`;
     bar.appendChild(fill);
 
     // meta line
     const meta = document.createElement("div");
     meta.className = "job-meta";
-    const finished = c.done + c.skipped + c.error + c.cancelled;
-    const leftBits = [`${finished}/${job.total} done`];
-    if (c.error) leftBits.push(`${c.error} failed`);
-    if (c.skipped) leftBits.push(`${c.skipped} skipped`);
     const mLeft = document.createElement("span");
-    mLeft.textContent = leftBits.join(" · ");
     const mRight = document.createElement("span");
-    mRight.textContent = job.bytes_total > 0
-      ? `${fmtBytes(job.bytes_downloaded)} / ${fmtBytes(job.bytes_total)}`
-      : (job.bytes_downloaded > 0 ? fmtBytes(job.bytes_downloaded) : "");
     meta.append(mLeft, mRight);
-    card.append(head, bar, meta);
 
-    // items
-    if (expanded) {
-      const list = document.createElement("div");
-      list.className = "job-items";
-      for (const item of job.items) list.appendChild(buildJobItem(item));
-      card.appendChild(list);
-    }
-    if (job.total > 1) {
-      const toggle = document.createElement("button");
-      toggle.type = "button";
-      toggle.className = "job-toggle";
-      toggle.textContent = expanded ? `Hide items (${job.total})` : `Show items (${job.total})`;
-      toggle.addEventListener("click", () => {
-        if (expanded) {
-          state.expandedJobs.delete(job.id);
-          state.expandedJobs.add(collapsedKey);
-        } else {
-          state.expandedJobs.delete(collapsedKey);
-          state.expandedJobs.add(job.id);
-        }
-        renderDrawerBody();
-      });
-      card.appendChild(toggle);
-    }
-    return card;
+    // collapsible item list (rows are created on first expand)
+    const list = document.createElement("div");
+    list.className = "job-items";
+    list.hidden = true;
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "job-toggle";
+    toggle.hidden = true;
+
+    card.append(head, bar, meta, list, toggle);
+
+    const view = {
+      el: card, pill, cancel, remove, fill,
+      metaLeft: mLeft, metaRight: mRight,
+      list, toggle, itemRows: null, job,
+    };
+    toggle.addEventListener("click", () => {
+      const current = view.job;
+      const collapsedKey = `c:${current.id}`;
+      if (isJobExpanded(current)) {
+        state.expandedJobs.delete(current.id);
+        state.expandedJobs.add(collapsedKey);
+      } else {
+        state.expandedJobs.delete(collapsedKey);
+        state.expandedJobs.add(current.id);
+      }
+      updateJobView(view, current);
+    });
+    return view;
   }
 
-  function buildJobItem(item) {
-    const row = document.createElement("div");
-    row.className = "job-item";
-    const dot = document.createElement("span");
-    dot.className = `ji-dot ${item.status}`;
-    const name = document.createElement("span");
-    name.className = "ji-name";
-    name.textContent = `#${item.post_id}${item.filename ? " · " + item.filename : ""}`;
-    name.title = item.title || name.textContent;
-    const st = document.createElement("span");
-    st.className = "ji-state";
-    switch (item.status) {
-      case "queued": st.textContent = "Queued"; break;
+  function ensureItemRows(view, job) {
+    if (view.itemRows && view.itemRows.length === job.items.length) return view.itemRows;
+    view.itemRows = job.items.map(() => {
+      const row = document.createElement("div");
+      row.className = "job-item";
+      const dot = document.createElement("span");
+      dot.className = "ji-dot";
+      const name = document.createElement("span");
+      name.className = "ji-name";
+      const stateEl = document.createElement("span");
+      stateEl.className = "ji-state";
+      row.append(dot, name, stateEl);
+      return { row, dot, name, stateEl };
+    });
+    view.list.replaceChildren(...view.itemRows.map((refs) => refs.row));
+    return view.itemRows;
+  }
+
+  function updateJobItem(refs, item) {
+    const status = item.status || "queued";
+    setClass(refs.dot, `ji-dot ${status}`);
+    const label = `#${item.post_id}${item.filename ? " · " + item.filename : ""}`;
+    setText(refs.name, label);
+    const title = item.title || label;
+    if (refs.name.title !== title) refs.name.title = title;
+
+    let stateClass = "ji-state";
+    let stateText = status;
+    let stateTitle = "";
+    switch (status) {
+      case "queued":
+        stateText = "Queued";
+        break;
       case "downloading":
-        st.textContent = item.total_bytes > 0
+        stateText = item.total_bytes > 0
           ? `${fmtBytes(item.bytes)} / ${fmtBytes(item.total_bytes)}`
           : (item.bytes > 0 ? fmtBytes(item.bytes) : "Starting…");
         break;
-      case "done": st.textContent = `Done · ${fmtBytes(item.bytes)}`; break;
-      case "skipped": st.textContent = "Skipped · already saved"; break;
-      case "cancelled": st.textContent = "Cancelled"; break;
-      case "error": st.className = "ji-state err"; st.textContent = item.error || "Failed"; st.title = item.error || ""; break;
-      default: st.textContent = item.status;
+      case "done":
+        stateText = `Done · ${fmtBytes(item.bytes)}`;
+        break;
+      case "skipped":
+        stateText = "Skipped · already saved";
+        break;
+      case "cancelled":
+        stateText = "Cancelled";
+        break;
+      case "error":
+        stateClass = "ji-state err";
+        stateText = item.error || "Failed";
+        stateTitle = item.error || "";
+        break;
+      default:
+        stateText = String(status);
     }
-    row.append(dot, name, st);
-    return row;
+    setClass(refs.stateEl, stateClass);
+    setText(refs.stateEl, stateText);
+    if (refs.stateEl.title !== stateTitle) refs.stateEl.title = stateTitle;
+  }
+
+  function updateJobView(view, job) {
+    view.job = job;
+    const c = job.counts;
+    const [statusCls, statusText] = jobStatusInfo(job);
+    const active = job.status === "running" || job.status === "queued";
+    setClass(view.el, `job ${job.status}${statusCls.includes("has-errors") ? " has-errors" : ""}`);
+    setClass(view.pill, `job-status ${statusCls}`);
+    setText(view.pill, statusText);
+    view.cancel.hidden = !active;
+    view.remove.hidden = active;
+
+    const indeterminate = active && job.bytes_total === 0 && job.bytes_downloaded === 0 && c.downloading > 0;
+    setClass(view.fill, `job-fill${indeterminate ? " indeterminate" : ""}`);
+    if (indeterminate) {
+      if (view.fill.style.width) view.fill.style.width = "";
+    } else {
+      const width = `${jobPercent(job).toFixed(1)}%`;
+      if (view.fill.style.width !== width) view.fill.style.width = width;
+    }
+
+    const leftBits = [`${c.done}/${job.total} done`];
+    if (c.skipped) leftBits.push(`${c.skipped} skipped`);
+    if (c.error) leftBits.push(`${c.error} failed`);
+    if (c.cancelled) leftBits.push(`${c.cancelled} cancelled`);
+    setText(view.metaLeft, leftBits.join(" · "));
+    setText(view.metaRight, job.bytes_total > 0
+      ? `${fmtBytes(job.bytes_downloaded)} / ${fmtBytes(job.bytes_total)}`
+      : (job.bytes_downloaded > 0 ? fmtBytes(job.bytes_downloaded) : ""));
+
+    const expanded = isJobExpanded(job);
+    view.list.hidden = !expanded;
+    if (expanded) {
+      const rows = ensureItemRows(view, job);
+      job.items.forEach((item, index) => updateJobItem(rows[index], item));
+    }
+    const canToggle = job.total > 1;
+    view.toggle.hidden = !canToggle;
+    if (canToggle) {
+      setText(view.toggle, expanded ? `Hide items (${job.total})` : `Show items (${job.total})`);
+      view.toggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+    }
   }
 
   function openDrawer() {

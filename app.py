@@ -1,4 +1,4 @@
-"""Gelbooru Studio — Flask backend.
+"""Gelbooru Scraper — Flask backend.
 
 Endpoints
 ---------
@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import mimetypes
 import os
+import sys
 import urllib.parse
 
 from flask import Flask, Response, jsonify, render_template, request, stream_with_context
@@ -32,8 +33,22 @@ import downloads
 from gelbooru import GelbooruError
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def _read_env_int(name: str, default: int) -> int:
+    """Read an optional integer environment variable with a clear error."""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        print(f"Error: {name} must be an integer, got {raw!r}.", file=sys.stderr)
+        raise SystemExit(2) from None
+
+
 DOWNLOAD_DIR = os.environ.get("DOWNLOAD_DIR", os.path.join(APP_DIR, "downloads"))
-DOWNLOAD_WORKERS = int(os.environ.get("DOWNLOAD_WORKERS", "3"))
+DOWNLOAD_WORKERS = _read_env_int("DOWNLOAD_WORKERS", 3)
 VERSION = "1.2.5"
 
 app = Flask(__name__)
@@ -312,7 +327,7 @@ def _parse_launch_args(argv=None) -> tuple[str, int]:
     """
     parser = argparse.ArgumentParser(
         prog="app.py",
-        description="Gelbooru Studio web server. Listens on localhost by default.",
+        description="Gelbooru Scraper web server. Listens on localhost by default.",
     )
     group = parser.add_mutually_exclusive_group()
     group.add_argument(
@@ -338,14 +353,16 @@ def _parse_launch_args(argv=None) -> tuple[str, int]:
         host = "0.0.0.0"
     else:
         host = os.environ.get("HOST", "127.0.0.1")
-    port = args.port if args.port is not None else int(os.environ.get("PORT", "5000"))
+    port = args.port if args.port is not None else _read_env_int("PORT", 5000)
+    if not 1 <= port <= 65535:
+        parser.error("Port must be between 1 and 65535.")
     return host, port
 
 
 def main(argv=None) -> None:
     host, port = _parse_launch_args(argv)
     debug = os.environ.get("FLASK_DEBUG", "0") == "1"
-    print(f"Gelbooru Studio listening on http://{host}:{port} ({'public/LAN' if host == '0.0.0.0' else host})", flush=True)
+    print(f"Gelbooru Scraper listening on http://{host}:{port} ({'public/LAN' if host == '0.0.0.0' else host})", flush=True)
     app.run(host=host, port=port, debug=debug, threaded=True)
 
 

@@ -1,4 +1,4 @@
-# Gelbooru Studio
+# Gelbooru Scraper
 
 A self-hosted, minimal Flask web UI for searching, previewing and
 batch-downloading media from [gelbooru.com](https://gelbooru.com).

@@ -14,8 +14,6 @@ import queue
 import re
 import threading
 import time
-import urllib.error
-import urllib.request
 import uuid
 from datetime import datetime, timezone
 
@@ -446,19 +444,18 @@ class DownloadManager:
                 return
 
         # ---- stream the file ---------------------------------------------- #
-        req = urllib.request.Request(
-            url,
-            headers={
-                "User-Agent": gelbooru.UA,
-                "Referer": gelbooru.MEDIA_REFERER,
-                "Accept": "*/*",
-            },
-        )
         try:
-            resp = urllib.request.urlopen(req, timeout=30)
-        except urllib.error.HTTPError as exc:
-            exc.close()
-            self._fail(job, item, f"Media server returned HTTP {exc.code}.")
+            resp = gelbooru.open_url(
+                url,
+                headers={
+                    "Referer": gelbooru.MEDIA_REFERER,
+                    "Accept": "*/*",
+                },
+                timeout=30,
+                redirect_validator=gelbooru.is_gelbooru_media_url,
+            )
+        except gelbooru.GelbooruError as exc:
+            self._fail(job, item, str(exc))
             return
         except Exception as exc:
             self._fail(job, item, f"Network error: {exc}")
