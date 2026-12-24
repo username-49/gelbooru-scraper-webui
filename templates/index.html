@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>Gelbooru Scraper</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='icon.svg') }}?v=1.9">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=1.9">
+</head>
+<body>
+  <!-- ============================== Top bar ============================== -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/" aria-label="Gelbooru Scraper home">
+        <img class="brand-mark" src="{{ url_for('static', filename='icon.svg') }}?v=1.9" width="32" height="32" alt="">
+        <span class="brand-name">Gelbooru <span>Scraper</span></span>
+      </a>
+      <span class="mode-badge" id="mode-badge" title="Data source">
+        <i class="dot"></i><span id="mode-badge-text">…</span>
+      </span>
+      <div class="topbar-spacer"></div>
+      <button type="button" class="icon-btn" id="btn-downloads" title="Download queue" aria-label="Open download queue">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
+        <span class="count-badge" id="dl-badge" hidden>0</span>
+      </button>
+      <button type="button" class="icon-btn" id="btn-settings" title="Settings" aria-label="Open settings">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.34 1.87l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.7 1.7 0 00-1.87-.34 1.7 1.7 0 00-1 1.55V21a2 2 0 11-4 0v-.09a1.7 1.7 0 00-1.11-1.55 1.7 1.7 0 00-1.87.34l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.7 1.7 0 004.6 15a1.7 1.7 0 00-1.55-1H3a2 2 0 110-4h.09A1.7 1.7 0 004.6 8.9a1.7 1.7 0 00-.34-1.87l-.06-.06a2 2 0 112.83-2.83l.06.06A1.7 1.7 0 008.96 4.6 1.7 1.7 0 0010 3.05V3a2 2 0 114 0v.09a1.7 1.7 0 001 1.55 1.7 1.7 0 001.87-.34l.06-.06a2 2 0 112.83 2.83l-.06.06A1.7 1.7 0 0019.4 8.96 1.7 1.7 0 0021 10h.05a2 2 0 110 4H21a1.7 1.7 0 00-1.6 1z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- ============================== Search ============================== -->
+    <section class="search-panel" aria-label="Search">
+      <form id="search-form" class="search-box" autocomplete="off" role="search">
+        <span class="search-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+        </span>
+        <input id="search-input" type="text" name="tags" maxlength="500" spellcheck="false"
+               placeholder="Search tags  ·  e.g. hatsune_miku  landscape  -comic" aria-label="Search tags"
+               aria-autocomplete="list" aria-controls="suggest">
+        <button type="submit" class="btn btn-primary" id="btn-search">Search</button>
+        <div class="suggest" id="suggest" role="listbox" hidden></div>
+      </form>
+
+      <div class="search-options">
+        <div class="seg" id="rating-group" role="group" aria-label="Rating filter">
+          <button type="button" class="seg-btn" data-rating="all" aria-pressed="false">All</button>
+          <button type="button" class="seg-btn" data-rating="general" aria-pressed="true">General</button>
+          <button type="button" class="seg-btn" data-rating="sensitive" aria-pressed="false">Sensitive</button>
+          <button type="button" class="seg-btn" data-rating="questionable" aria-pressed="false">Questionable</button>
+          <button type="button" class="seg-btn" data-rating="explicit" aria-pressed="false">Explicit</button>
+        </div>
+        <label class="limit-select" title="Results per page">
+          <span>Per page</span>
+          <select id="limit-select" aria-label="Results per page">
+            <option value="24">24</option>
+            <option value="48">48</option>
+            <option value="96">96</option>
+          </select>
+        </label>
+      </div>
+      <p class="search-hint">Space separates tags (AND) · <code>-tag</code> excludes · <code>~tag</code> OR · rating filter is applied automatically</p>
+    </section>
+
+    <!-- ============================== Results ============================== -->
+    <section class="results" aria-label="Results">
+      <div class="results-head">
+        <div class="results-meta" id="result-meta">Ready when you are.</div>
+        <div class="results-tools">
+          <button type="button" class="btn btn-soft btn-sm" id="btn-select-page" disabled>Select page</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-clear-sel" hidden>Clear selection</button>
+        </div>
+      </div>
+
+      <div class="results-error" id="results-error" hidden>
+        <div>
+          <strong>Something went wrong</strong>
+          <p id="error-text"></p>
+        </div>
+        <div class="results-error-actions">
+          <button type="button" class="btn btn-soft btn-sm" id="btn-retry">Retry</button>
+          <button type="button" class="btn btn-soft btn-sm" id="btn-error-settings">API settings</button>
+        </div>
+      </div>
+
+      <div class="grid" id="grid" aria-live="polite"></div>
+
+      <div class="skeleton-grid" id="results-loading" hidden aria-hidden="true">
+        {% for _ in range(12) %}
+        <div class="skeleton-card"><div class="shimmer"></div></div>
+        {% endfor %}
+      </div>
+
+      <div class="empty-state" id="results-empty" hidden>
+        <div class="empty-art" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M21 15.5l-4.5-4.5L7 20"/></svg>
+        </div>
+        <h3 id="empty-title">No results</h3>
+        <p id="empty-hint">Try removing a tag or switching the rating filter.</p>
+      </div>
+
+      <nav class="pager" id="pager" hidden aria-label="Pagination">
+        <button type="button" class="btn btn-soft btn-sm" id="btn-prev">← Previous</button>
+        <span class="page-label" id="page-label">Page 1</span>
+        <button type="button" class="btn btn-soft btn-sm" id="btn-next">Next →</button>
+      </nav>
+    </section>
+
+    <footer class="footer">
+      <span>Gelbooru Scraper · local web UI</span>
+      <span class="footer-sep">·</span>
+      <span>Media is proxied for previews only</span>
+    </footer>
+  </main>
+
+  <!-- ============================== Selection bar ============================== -->
+  <div class="selbar" id="selbar" hidden role="region" aria-label="Selection actions">
+    <div class="selbar-inner">
+      <span class="sel-count"><strong id="sel-count">0</strong> selected</span>
+      <button type="button" class="folder-chip" id="btn-dl-folder" title="Choose download folder">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
+        <span class="folder-chip-text" id="dl-folder-label">Default folder</span>
+      </button>
+      <label class="check-label" title="Write a .json sidecar next to each downloaded file">
+        <input type="checkbox" id="opt-metadata" checked>
+        <span>Save metadata (.json)</span>
+      </label>
+      <div class="selbar-spacer"></div>
+      <button type="button" class="btn btn-ghost btn-sm" id="btn-sel-clear">Clear</button>
+      <button type="button" class="btn btn-primary btn-sm" id="btn-sel-download">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
+        <span id="btn-sel-download-text">Download</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ============================== Preview modal ============================== -->
+  <div class="modal" id="preview-modal" hidden role="dialog" aria-modal="true" aria-label="Post preview">
+    <div class="modal-backdrop" id="pv-backdrop"></div>
+    <div class="preview-dialog" id="pv-dialog" role="document">
+      <div class="pv-media" id="pv-media">
+        <div class="pv-stage" id="pv-stage">
+          <img id="pv-img" alt="" decoding="async" hidden>
+          <video id="pv-video" controls loop playsinline preload="metadata" hidden></video>
+          <div class="pv-spinner" id="pv-spinner" hidden><span class="spinner"></span><span>Loading media…</span></div>
+          <div class="pv-media-fail" id="pv-media-fail" hidden>
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 8v5m0 3.5v.01"/><circle cx="12" cy="12" r="9"/></svg>
+            <span>Preview unavailable</span>
+            <a id="pv-media-open" href="#" target="_blank" rel="noopener noreferrer">Open original ↗</a>
+          </div>
+        </div>
+        <div class="pv-top">
+          <div class="pv-title-row">
+            <h2 id="pv-title">Post</h2>
+            <span class="rating-pill" id="pv-rating">—</span>
+            <span class="pv-kind" id="pv-kind-badge" hidden></span>
+            <span class="pv-counter" id="pv-counter"></span>
+          </div>
+          <div class="pv-top-actions">
+            <button type="button" class="btn btn-soft btn-sm pv-info-toggle" id="btn-pv-info" aria-pressed="true" title="Hide media information (I)">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.5v.01"/></svg>
+              <span>Info</span>
+            </button>
+            <button type="button" class="pv-close" id="btn-pv-close" title="Close (Esc)" aria-label="Close preview">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <aside class="pv-info" id="pv-info" aria-label="Media information">
+        <div class="pv-info-bar">
+          <span class="pv-info-bar-title">Media information</span>
+          <button type="button" class="pv-info-close" id="btn-pv-info-close" title="Hide information — view fullscreen" aria-label="Hide information and view fullscreen">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+        </div>
+        <div class="pv-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-pv-download">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg>
+            Download original
+          </button>
+          <button type="button" class="btn btn-soft btn-sm" id="btn-pv-select" aria-pressed="false">Select</button>
+          <a class="btn btn-soft btn-sm" id="pv-link" href="#" target="_blank" rel="noopener noreferrer">Open on Gelbooru ↗</a>
+        </div>
+
+        <div class="pv-detail-loading" id="pv-detail-loading" hidden><span class="spinner spinner-sm"></span> Fetching full details…</div>
+
+        <section class="pv-tags-section" aria-label="Tags">
+          <div class="pv-tags-head">
+            <h3>Tags</h3>
+            <span class="pv-tags-count" id="pv-tags-count"></span>
+          </div>
+          <div class="pv-tags" id="pv-tags"></div>
+          <p class="pv-tags-hint">Tap a tag to search for it or copy it.</p>
+        </section>
+
+        <section class="pv-details-section" aria-label="Details">
+          <div class="pv-section-head">
+            <h3>Details</h3>
+          </div>
+          <dl class="pv-stats">
+            <div><dt>Score</dt><dd id="pv-score">—</dd></div>
+            <div><dt>Dimensions</dt><dd id="pv-dims">—</dd></div>
+            <div><dt>File size</dt><dd id="pv-size">—</dd></div>
+            <div><dt>Type</dt><dd id="pv-type">—</dd></div>
+            <div><dt>Posted</dt><dd id="pv-posted">—</dd></div>
+            <div><dt>Uploader</dt><dd id="pv-owner">—</dd></div>
+            <div class="pv-stat-wide"><dt>MD5</dt><dd id="pv-md5" class="mono">—</dd></div>
+            <div class="pv-stat-wide"><dt>Source</dt><dd id="pv-source">—</dd></div>
+          </dl>
+        </section>
+      </aside>
+    </div>
+
+    <div class="tag-menu" id="tag-menu" role="menu" aria-label="Tag actions" hidden>
+      <div class="tag-menu-tag" id="tag-menu-tag">tag</div>
+      <button type="button" class="tag-menu-item" id="tag-menu-search" role="menuitem">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+        <span>Search posts with this tag</span>
+      </button>
+      <button type="button" class="tag-menu-item" id="tag-menu-copy" role="menuitem">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 012-2h10"/></svg>
+        <span>Copy tag</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ============================== Downloads drawer ============================== -->
+  <div class="drawer-layer" id="drawer-layer" hidden>
+    <div class="drawer-backdrop" id="drawer-backdrop"></div>
+    <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Download queue">
+      <header class="drawer-head">
+        <div>
+          <h2>Downloads</h2>
+          <p class="drawer-sub"><span id="dl-active-count">Idle</span> · <button type="button" class="drawer-dir-btn" id="btn-drawer-folder" title="Change download folder"><span id="dl-dir">—</span></button></p>
+        </div>
+        <div class="drawer-head-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-clear-finished">Clear finished</button>
+          <button type="button" class="icon-btn" id="btn-drawer-close" title="Close" aria-label="Close downloads">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+      </header>
+      <div class="drawer-body" id="drawer-body"></div>
+      <footer class="drawer-foot">
+        <span>Files are saved on this device to each batch's folder (shown above).</span>
+      </footer>
+    </aside>
+  </div>
+
+  <!-- ============================== Settings modal ============================== -->
+  <div class="modal" id="settings-modal" hidden role="dialog" aria-modal="true" aria-label="Settings">
+    <div class="modal-backdrop" data-close="settings"></div>
+    <div class="settings-dialog" role="document">
+      <div class="settings-head">
+        <div>
+          <h2>API &amp; settings</h2>
+          <p>Connect your Gelbooru account for full JSON API access.</p>
+        </div>
+        <button type="button" class="icon-btn" id="btn-settings-close" title="Close (Esc)" aria-label="Close settings">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+
+      <form id="settings-form" autocomplete="off">
+        <label class="field">
+          <span class="field-label">API key</span>
+          <input type="password" id="cfg-key" maxlength="200" spellcheck="false" autocomplete="new-password" placeholder="Paste your Gelbooru API key">
+          <span class="field-hint" id="cfg-key-hint">Found on Gelbooru: My Account → Options → API Access.</span>
+        </label>
+        <label class="field">
+          <span class="field-label">User ID</span>
+          <input type="text" id="cfg-uid" maxlength="64" inputmode="numeric" spellcheck="false" placeholder="e.g. 123456">
+        </label>
+
+        <div class="settings-note" id="cfg-mode-note"></div>
+        <div class="settings-result" id="cfg-test-result" hidden></div>
+
+        <div class="settings-actions">
+          <button type="button" class="btn btn-soft btn-sm" id="btn-cfg-test">Test connection</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-cfg-disconnect" hidden>Disconnect (use anonymous mode)</button>
+          <div class="selbar-spacer"></div>
+          <button type="submit" class="btn btn-primary btn-sm" id="btn-cfg-save">Save</button>
+        </div>
+      </form>
+
+      <details class="settings-help">
+        <summary>How do API credentials work?</summary>
+        <p>Gelbooru's JSON API (<code>page=dapi</code>) rejects anonymous requests with HTTP 401, so a free
+        API key and your numeric user ID are required for API mode. With them you get up to 100 posts per
+        request, complete metadata (file size, dimensions, source, score, tags) and fast batch downloads.</p>
+        <p>Without credentials the app automatically falls back to anonymous HTML mode: it parses the public
+        listing pages (42 posts per page) and fetches each post's page for details on demand. Credentials are
+        stored only on this device in <code>config.json</code> (permissions 600) and are never sent anywhere
+        except gelbooru.com.</p>
+      </details>
+    </div>
+  </div>
+
+  <!-- ============================== Folder modal ============================== -->
+  <div class="modal" id="folder-modal" hidden role="dialog" aria-modal="true" aria-label="Download folder">
+    <div class="modal-backdrop" data-close="folder"></div>
+    <div class="folder-dialog" role="document">
+      <div class="settings-head">
+        <div>
+          <h2>Download folder</h2>
+          <p>Choose where downloaded files are saved on this device.</p>
+        </div>
+        <button type="button" class="icon-btn" id="btn-folder-close" title="Close (Esc)" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <form id="folder-form" autocomplete="off">
+        <label class="field">
+          <span class="field-label">Folder path</span>
+          <input type="text" id="folder-input" maxlength="500" spellcheck="false" autocomplete="off" placeholder="/home/user/Downloads/gelbooru">
+          <span class="field-hint">Absolute path, e.g. <code>/home/user/Downloads/gelbooru</code> (created if missing). Leave empty to use the default folder.</span>
+        </label>
+        <div class="settings-result bad" id="folder-error" hidden></div>
+        <div class="settings-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-folder-default">Use default folder</button>
+          <div class="selbar-spacer"></div>
+          <button type="button" class="btn btn-soft btn-sm" id="btn-folder-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary btn-sm" id="btn-folder-save">Save</button>
+        </div>
+      </form>
+      <p class="folder-default-note">Default folder: <span class="mono" id="folder-default-path">—</span></p>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <script id="app-config" type="application/json">{{ config | tojson }}</script>
+  <script src="{{ url_for('static', filename='app.js') }}?v=1.8"></script>
+</body>
+</html>
